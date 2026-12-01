@@ -1,24 +1,29 @@
 
 // dispatcher.js
 // Executes the plan
-const axios = require('axios');
 const sanctionAgent = require('../agents/sanction');
+const workerClient = require('./workerClient');
 
-async function callPythonCrew(taskType, inputs) {
+const STATUS_MESSAGES = {
+  queued: (task) => `Queued the ${task} task for the worker agents...`,
+  running: (task) => `Worker agents are running the ${task} task...`,
+};
+
+// Runs a crew task as a background job on the Python worker and waits for it.
+async function callPythonCrew(taskType, inputs, socket) {
   try {
-    const res = await axios.post(`${process.env.CREW_URL || "http://localhost:8000"}/run-crew`, {
-      task_type: taskType,
-      inputs: inputs
+    const job = await workerClient.runJob(taskType, inputs, {
+      onStatus: (status) => {
+        const message = STATUS_MESSAGES[status];
+        if (message && socket) socket.emit('agent_thought', { message: message(taskType) });
+      },
     });
-    return res.data.result;
+    if (job.status === 'done') return job.result;
+    console.error(`Python Crew job ${job.id} ${job.status}:`, job.error);
   } catch (e) {
-    if (e.response && e.response.data) {
-      console.error("Python Crew Detailed Error:", JSON.stringify(e.response.data));
-    } else {
-      console.error("Python Crew Error:", e.message);
-    }
-    return "Error contacting Worker Agents.";
+    console.error("Python Crew submit error:", e.message);
   }
+  return "Error contacting Worker Agents.";
 }
 
 async function dispatch(planData, session, socket) {
@@ -36,7 +41,7 @@ async function dispatch(planData, session, socket) {
     if (step.tool === 'salesAgent') {
       // Delegate to Python Sales Crew
       const { amount, tenure } = step.params || {};
-      result = await callPythonCrew('sales', { amount, tenure, context: JSON.stringify(step.params) });
+      result = await callPythonCrew('sales', { amount, tenure, context: JSON.stringify(step.params) }, socket);
       finalReply += result + " ";
 
     } else if (step.tool === 'verificationAgent') {
@@ -45,7 +50,7 @@ async function dispatch(planData, session, socket) {
         employment_type: step.params.employment_type || "unknown",
         name: step.params.name,
         filename: step.params.filename
-      });
+      }, socket);
       finalReply += result + " ";
 
     } else if (step.tool === 'underwritingAgent') {
@@ -54,7 +59,7 @@ async function dispatch(planData, session, socket) {
       const lightSession = { ...session };
       delete lightSession.vectorHistory;
 
-      result = await callPythonCrew('underwriting', { context: JSON.stringify(lightSession) });
+      result = await callPythonCrew('underwriting', { context: JSON.stringify(lightSession) }, socket);
       // Parse simple result for approval logic (Naïve)
       // Parse simple result for approval logic
       const approved = result.toLowerCase().includes("approve") && !result.toLowerCase().includes("reject");

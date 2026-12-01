@@ -5,3 +5,4 @@ langchain_google_genai
 python-dotenv
 google-generativeai
 gunicorn
+requests

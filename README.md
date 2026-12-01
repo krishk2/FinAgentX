@@ -33,8 +33,8 @@ The primary server handling real-time communication, API orchestration, and brid
   - **Dependencies**: `google-generative-ai`, `groq-sdk`, `socket.io`, `express`.
 
 ### 4. **Python Agent Backend** (`/python_backend`)
-The intelligence layer powered by CrewAI, running autonomous agents for complex financial tasks.
-- **Tech**: Python, Flask, CrewAI, LangChain
+The intelligence layer powered by CrewAI, running autonomous agents for complex financial tasks. It runs as a background job worker: the Node API submits jobs, worker threads run the crews, and results come back by webhook (with polling as a fallback). See [How jobs flow](#-how-jobs-flow).
+- **Tech**: Python, Flask, CrewAI, LangChain, Groq
 - **Key Features**:
   - **Underwriter Agent**: Analyzes creditworthiness and risk.
   - **Verification Agent**: Validates documents and user data.
@@ -75,7 +75,7 @@ This service handles the AI agents.
    pip install -r requirements.txt
    ```
 4. Configure Environment Variables:
-   - Copy `python_backend/.env.example` to `python_backend/.env` and add your `GEMINI_API_KEY`.
+   - Copy `python_backend/.env.example` to `python_backend/.env` and add your `GROQ_API_KEY` (the crews run on Groq).
 5. Start the server:
    ```bash
    python app.py
@@ -125,14 +125,14 @@ This serves the React application for the 3D Avatar.
 
 > Never commit `.env` files. They are ignored by `.gitignore`; use the `.env.example` templates.
 
-### Deploying to Render
-`render.yaml` is a Render Blueprint for all four services (CrewAI worker, Node API, avatar, portal).
+### Deploying
+The CrewAI worker runs on **Hugging Face Spaces** (free CPU tier, 16 GB RAM). The Node API, avatar and portal run on **Render** (`render.yaml`).
 
-1. On Render, choose **New > Blueprint** and select this repository.
-2. Enter `GEMINI_API_KEY` and `GROQ_API_KEY` when prompted.
-3. If Render assigns a service a different URL than the one in `render.yaml`, update `CREW_URL`, `VITE_BACKEND_URL`, `BACKEND_URL` and `AVATAR_URL` to match, then redeploy.
+1. **Worker (Hugging Face):** push `python_backend/` to a Docker Space (it has its own `Dockerfile` and Space `README.md`). In the Space settings, add the secrets `GROQ_API_KEY` and `WORKER_TOKEN` (any long random string).
+2. **Everything else (Render):** choose **New > Blueprint** and select this repository. Enter `GROQ_API_KEY` and the same `WORKER_TOKEN` when prompted.
+3. If a service gets a different URL than the one in `render.yaml`, update `WORKER_URL`, `VITE_BACKEND_URL`, `BACKEND_URL` and `AVATAR_URL` to match, then redeploy.
 
-Free instances sleep when idle, so the first request after a pause can take about a minute.
+Free instances sleep when idle. Render wakes on the next request (about a minute); a Space sleeps after 48 hours without traffic, and the Node API retries job submission while it wakes.
 
 ---
 
@@ -142,9 +142,9 @@ Free instances sleep when idle, so the first request after a pause can take abou
 2. **Chat/Avatar**: Navigate to the chat section. The 3D Avatar (served from port 5173) should load (likely via iframe or separate window).
 3. **Interaction**:
    - User types or speaks to the agent.
-   - **Node.js Backend** receives the input -> forwards to **Python Backend** (CrewAI) or processes it directly.
-   - **CrewAI Agents** process the request (e.g., "I want a loan").
-   - Response is sent back to **Node.js Backend** -> **Frontend/Avatar**.
+   - **Node.js Backend** receives the input -> queues a job on the **Python worker** (CrewAI) or processes it directly.
+   - **CrewAI Agents** process the job (e.g., "I want a loan") in the background.
+   - The worker posts the result back to the **Node.js Backend** -> **Frontend/Avatar** over WebSocket.
    - Avatar speaks the response using lip-sync.
 4. **Loan Application**: The agents guide the user through document submission (`documents.html`) and status checking (`status.html`).
 
@@ -169,8 +169,9 @@ graph TD
         Sanction[Sanction Agent]
     end
     
-    subgraph PythonServer [Python Backend]
-        FlaskAPI[Flask API :8000]
+    subgraph PythonServer [Python Worker - Hugging Face Space]
+        FlaskAPI[Job API]
+        Queue[Job Queue + Worker Threads]
         Crew[CrewAI Manager]
         Sales[Sales Agent]
         Verify[Verification Agent]
@@ -186,19 +187,31 @@ graph TD
     Rules -->|3. Validate Plan| Dispatcher
     
     Dispatcher -->|Local Call| Sanction
-    Dispatcher -->|HTTP POST| FlaskAPI
-    
-    FlaskAPI -->|Run Task| Crew
+    Dispatcher -->|POST /jobs, 202 + job ID| FlaskAPI
+    FlaskAPI --> Queue
+    Queue -->|Run Task| Crew
     Crew --> Sales
     Crew --> Verify
     Crew --> Underwrite
     
-    Crew -->|Result| FlaskAPI
-    FlaskAPI -->|JSON Response| Dispatcher
+    Queue -->|Webhook: job status/result| Dispatcher
+    Dispatcher -.->|Fallback: poll GET /jobs/id| FlaskAPI
     
     Dispatcher -->|Synthesize Reply| SocketHandler
     SocketHandler -->|Final Response/Audio| UI
 ```
+
+## 🔁 How jobs flow
+
+CrewAI runs can take from a few seconds to minutes, so they never run inside a web request.
+
+1. The dispatcher calls `POST /jobs` on the worker and gets `202 Accepted` with a job ID straight away.
+2. Worker threads pick jobs off the queue and run the crew. A crew that raises is retried once with backoff.
+3. Each status change (`running`, `done`, `failed`) is pushed to the Node API at `POST /internal/job-result`. Node relays progress to the user over Socket.io and resumes the plan when the job finishes.
+4. If a webhook goes missing, Node polls `GET /jobs/<id>`. If the worker restarted and lost the job, Node resubmits it once. A job that takes longer than `JOB_TIMEOUT_MS` (5 minutes) fails cleanly.
+5. Both directions require `Authorization: Bearer <WORKER_TOKEN>`.
+
+The queue lives in the worker's memory (`python_backend/job_queue.py`), so jobs in progress do not survive a worker restart; step 4 covers that. For a durable queue, replace `JobQueue` with a Redis- or SQS-backed class with the same `submit`/`get`/`stats` methods.
 
 ## 🤝 Contributing
 Feel free to submit issues and enhancement requests.

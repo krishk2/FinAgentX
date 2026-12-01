@@ -6,12 +6,16 @@ const { Server } = require("socket.io");
 const masterAgent = require("./agents/masterAgent");
 const ruleEngine = require("./engine/ruleEngine");
 const dispatcher = require("./engine/dispatcher");
+const workerClient = require("./engine/workerClient");
 
 const app = express();
 app.use(cors());
 app.use(express.json());
 
 app.get("/health", (req, res) => res.json({ status: "ok" }));
+
+// Webhook: the Python worker reports job status here
+app.post("/internal/job-result", workerClient.handleCallback);
 
 const server = http.createServer(app);
 const io = new Server(server, {
