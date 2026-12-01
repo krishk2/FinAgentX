@@ -1,0 +1,62 @@
+# Render Blueprint: New > Blueprint > pick this repo.
+# Render asks for the API keys marked `sync: false` when you create it.
+# If Render gives a service a different URL (name already taken), update
+# CREW_URL, VITE_BACKEND_URL, BACKEND_URL and AVATAR_URL to match.
+services:
+  # Python CrewAI worker agents (sales, KYC verification, underwriting)
+  - type: web
+    name: finagentx-kk-crew
+    runtime: python
+    plan: free
+    rootDir: python_backend
+    buildCommand: pip install -r requirements.txt
+    startCommand: gunicorn app:app --bind 0.0.0.0:$PORT --workers 1 --timeout 300
+    healthCheckPath: /health
+    envVars:
+      - key: PYTHON_VERSION
+        value: 3.12.8
+      - key: GEMINI_API_KEY
+        sync: false
+
+  # Node.js master agent + Socket.io server
+  - type: web
+    name: finagentx-kk-api
+    runtime: node
+    plan: free
+    rootDir: backend
+    buildCommand: npm ci
+    startCommand: node server.js
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_VERSION
+        value: "20"
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CREW_URL
+        value: https://finagentx-kk-crew.onrender.com
+
+  # React Three Fiber avatar + chat UI
+  - type: web
+    name: finagentx-kk-avatar
+    runtime: static
+    rootDir: avatar
+    buildCommand: npm ci && npm run build
+    staticPublishPath: dist
+    envVars:
+      - key: VITE_BACKEND_URL
+        value: https://finagentx-kk-api.onrender.com
+
+  # Banking portal (static HTML)
+  - type: web
+    name: finagentx-kk-web
+    runtime: static
+    rootDir: frontend
+    buildCommand: >-
+      printf 'window.FINAGENTX_CONFIG = { BACKEND_URL: "%s", AVATAR_URL: "%s" };\n'
+      "$BACKEND_URL" "$AVATAR_URL" > assets/config.js
+    staticPublishPath: .
+    envVars:
+      - key: BACKEND_URL
+        value: https://finagentx-kk-api.onrender.com
+      - key: AVATAR_URL
+        value: https://finagentx-kk-avatar.onrender.com

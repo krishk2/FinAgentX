@@ -1,0 +1,23 @@
+# Secrets
+.env
+.env.*
+!.env.example
+
+# Dependencies and builds
+node_modules/
+dist/
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/
+
+# Large local tools (not needed at runtime)
+avatar/Rhubarb-Lip-Sync-*/
+
+# OS / editor
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
