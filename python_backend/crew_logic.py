@@ -1,8 +1,9 @@
 import os
 from crewai import Agent, Task, Crew, Process
 from crewai.tools import tool
-# Configure Groq via LiteLLM
-llm = "groq/llama-3.3-70b-versatile"
+# Configure Groq via LiteLLM. Groq retires models regularly, so the model is a
+# setting: see https://console.groq.com/docs/deprecations
+llm = "groq/" + os.environ.get("GROQ_MODEL", "openai/gpt-oss-120b")
 
 from mock_data import get_customer_by_name, get_customer_by_phone
 

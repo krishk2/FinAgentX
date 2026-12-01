@@ -1,5 +1,5 @@
 flask
-crewai
+crewai[litellm]
 crewai-tools
 langchain_google_genai
 python-dotenv

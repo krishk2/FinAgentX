@@ -110,7 +110,7 @@ io.on("connection", (socket) => {
     sess.emotion = intent.emotion || sess.emotion;
 
     // Notify Frontend of thoughts/emotion
-    socket.emit("agent_thought", { message: intent.thoughts, emotion: sess.emotion });
+    socket.emit("agent_thought", { message: intent.thought || intent.thoughts, emotion: sess.emotion });
 
     // 3. Rule Engine -> Validate
     socket.emit("agent_thought", { message: "Validating Action Plan..." });

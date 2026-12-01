@@ -2,6 +2,9 @@ const Groq = require('groq-sdk');
 require('dotenv').config();
 
 const groq = new Groq({ apiKey: process.env.GROQ_API_KEY });
+// Groq retires models regularly (llama-3.3-70b-versatile shut down on 2026-08-16),
+// so the model is a setting: see https://console.groq.com/docs/deprecations
+const MODEL = process.env.GROQ_MODEL || "openai/gpt-oss-120b";
 
 // System Instruction for the Master Agent
 const SYSTEM_PROMPT = `
@@ -62,7 +65,7 @@ async function plan(userText, session) {
   try {
     const completion = await groq.chat.completions.create({
       messages: messages,
-      model: "llama-3.3-70b-versatile",
+      model: MODEL,
       temperature: 0,
       response_format: { type: "json_object" }
     });
@@ -90,7 +93,7 @@ async function synthesizeResponse(toolResult, session) {
   try {
     const completion = await groq.chat.completions.create({
       messages: messages,
-      model: "llama-3.3-70b-versatile",
+      model: MODEL,
       temperature: 0.7
     });
 

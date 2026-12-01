@@ -19,6 +19,8 @@ services:
         value: 3.12.8
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
       - key: WORKER_TOKEN
         generateValue: true
 
@@ -36,6 +38,8 @@ services:
         value: "20"
       - key: GROQ_API_KEY
         sync: false
+      - key: GROQ_MODEL
+        value: openai/gpt-oss-120b
       - key: WORKER_URL
         value: https://finagentx-kk-worker.onrender.com
       - key: WORKER_TOKEN
