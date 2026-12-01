@@ -57,13 +57,17 @@ function applyUpdate(job) {
   const entry = job && pending.get(job.id);
   if (!entry) return false;
   if (FINISHED.has(job.status)) entry.finish(job);
-  else if (entry.onStatus) entry.onStatus(job.status);
+  else if (job.status !== entry.lastStatus) {
+    // Polls repeat the same status; only report changes.
+    entry.lastStatus = job.status;
+    if (entry.onStatus) entry.onStatus(job.status);
+  }
   return true;
 }
 
 function waitForJob(jobId, onStatus) {
   return new Promise((resolve) => {
-    const entry = { onStatus };
+    const entry = { onStatus, lastStatus: "queued" };
     entry.finish = (job) => {
       clearInterval(entry.pollTimer);
       clearTimeout(entry.timeoutTimer);

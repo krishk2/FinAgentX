@@ -11,6 +11,7 @@ Redis or SQS that keeps the same submit/get/stats interface.
 """
 
 import logging
+import os
 import queue
 import threading
 import time
@@ -26,20 +27,41 @@ FINISHED = ("done", "failed")
 class JobQueue:
     def __init__(self, handler, workers=2, max_attempts=2, callback_token="", result_ttl=3600):
         self._handler = handler  # handler(task_type, inputs) -> str
+        self._workers = workers
         self._max_attempts = max_attempts
         self._callback_token = callback_token
         self._result_ttl = result_ttl
-        self._queue = queue.Queue()
-        self._jobs = {}
-        self._lock = threading.Lock()
-        # Webhooks go out on their own thread, so a slow or unreachable
-        # callback URL never holds up the crews.
-        self._webhooks = queue.Queue()
-        threading.Thread(target=self._deliver_webhooks, name="webhooks", daemon=True).start()
-        for i in range(workers):
-            threading.Thread(target=self._work, name=f"crew-worker-{i}", daemon=True).start()
+        self._started_pid = None
+        self._start_lock = threading.Lock()
+
+    def _ensure_started(self):
+        """Start the threads in the process that actually serves requests.
+
+        Threads do not survive fork(). Servers such as gunicorn with --preload
+        import the app in a parent process and then fork the workers, so
+        threads started at import time would be left behind in the parent and
+        jobs would sit in the queue forever. Starting lazily, per process,
+        avoids that.
+        """
+        if self._started_pid == os.getpid():
+            return
+        with self._start_lock:
+            if self._started_pid == os.getpid():
+                return
+            self._queue = queue.Queue()
+            self._jobs = {}
+            self._lock = threading.Lock()
+            # Webhooks go out on their own thread, so a slow or unreachable
+            # callback URL never holds up the crews.
+            self._webhooks = queue.Queue()
+            threading.Thread(target=self._deliver_webhooks, name="webhooks", daemon=True).start()
+            for i in range(self._workers):
+                threading.Thread(target=self._work, name=f"crew-worker-{i}", daemon=True).start()
+            self._started_pid = os.getpid()
+            log.info("Started %s crew worker threads in process %s", self._workers, self._started_pid)
 
     def submit(self, task_type, inputs, callback_url=None):
+        self._ensure_started()
         job = {
             "id": uuid.uuid4().hex,
             "task_type": task_type,
@@ -59,11 +81,13 @@ class JobQueue:
         return self._public(job)
 
     def get(self, job_id):
+        self._ensure_started()
         with self._lock:
             job = self._jobs.get(job_id)
             return self._public(job) if job else None
 
     def stats(self):
+        self._ensure_started()
         with self._lock:
             counts = {}
             for job in self._jobs.values():
