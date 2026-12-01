@@ -125,14 +125,16 @@ This serves the React application for the 3D Avatar.
 
 > Never commit `.env` files. They are ignored by `.gitignore`; use the `.env.example` templates.
 
-### Deploying
-The CrewAI worker runs on **Hugging Face Spaces** (free CPU tier, 16 GB RAM). The Node API, avatar and portal run on **Render** (`render.yaml`).
+### Deploying to Render
+`render.yaml` is a Render Blueprint for all four services: the CrewAI worker, the Node API, the avatar and the portal.
 
-1. **Worker (Hugging Face):** push `python_backend/` to a Docker Space (it has its own `Dockerfile` and Space `README.md`). In the Space settings, add the secrets `GROQ_API_KEY` and `WORKER_TOKEN` (any long random string).
-2. **Everything else (Render):** choose **New > Blueprint** and select this repository. Enter `GROQ_API_KEY` and the same `WORKER_TOKEN` when prompted.
+1. On Render, choose **New > Blueprint** and select this repository.
+2. Enter `GROQ_API_KEY` for the worker and the API when prompted. Render generates `WORKER_TOKEN` and shares it between the two.
 3. If a service gets a different URL than the one in `render.yaml`, update `WORKER_URL`, `VITE_BACKEND_URL`, `BACKEND_URL` and `AVATAR_URL` to match, then redeploy.
 
-Free instances sleep when idle. Render wakes on the next request (about a minute); a Space sleeps after 48 hours without traffic, and the Node API retries job submission while it wakes.
+Free instances sleep after 15 minutes without traffic and take about a minute to wake. The API retries job submission while the worker wakes, and its polling keeps the worker awake while a job runs.
+
+The worker also ships a `Dockerfile` and Space `README.md`, so it can run as a Hugging Face Docker Space instead. Set `WORKER_URL` on the API to the Space URL and add the same `GROQ_API_KEY` and `WORKER_TOKEN` as Space secrets.
 
 ---
 
@@ -169,7 +171,7 @@ graph TD
         Sanction[Sanction Agent]
     end
     
-    subgraph PythonServer [Python Worker - Hugging Face Space]
+    subgraph PythonServer [Python Worker]
         FlaskAPI[Job API]
         Queue[Job Queue + Worker Threads]
         Crew[CrewAI Manager]

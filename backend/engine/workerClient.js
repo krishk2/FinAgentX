@@ -29,7 +29,8 @@ function tokenMatches(header) {
   return supplied.length === expected.length && crypto.timingSafeEqual(supplied, expected);
 }
 
-// Retries ride out a sleeping Hugging Face Space while it wakes up.
+// Retries ride out a sleeping worker while it wakes up (about a minute on
+// Render's free tier).
 async function submit(taskType, inputs) {
   let lastError;
   for (let attempt = 1; attempt <= 4; attempt++) {
@@ -38,7 +39,7 @@ async function submit(taskType, inputs) {
         task_type: taskType,
         inputs,
         callback_url: `${PUBLIC_URL}/internal/job-result`,
-      }, { headers: authHeaders(), timeout: 30000 });
+      }, { headers: authHeaders(), timeout: 60000 });
       return res.data.id;
     } catch (e) {
       lastError = e;
